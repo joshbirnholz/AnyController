@@ -21,6 +21,54 @@ int vpad_init(void)
     return 0;
 }
 
+/* Remote Play's rest pose: level, not turning, gravity along +Y. */
+static void vpad_rest_motion(Vpad *vpad)
+{
+    VpadReport *rpt = &vpad->report;
+    rpt->orient_x = rpt->orient_y = rpt->orient_z = 0.0f;
+    rpt->orient_w = 1.0f;
+    rpt->gyro_x = rpt->gyro_y = rpt->gyro_z = 0.0f;
+    rpt->accel_x = 0.0f;
+    rpt->accel_y = 1.0f;
+    rpt->accel_z = 0.0f;
+}
+
+static void vpad_update_motion(Vpad *vpad, const NormalizedInput *input)
+{
+    VpadReport *rpt = &vpad->report;
+    float gyro[3]  = {input->gyro_x, input->gyro_y, input->gyro_z};
+    float accel[3] = {input->accel_x / STANDARD_GRAVITY,
+                      input->accel_y / STANDARD_GRAVITY,
+                      input->accel_z / STANDARD_GRAVITY};
+
+    float dt = 0.0f;
+    if (vpad->last_motion_us && input->timestamp_us > vpad->last_motion_us)
+        dt = (float)(input->timestamp_us - vpad->last_motion_us) * 1e-6f;
+    if (dt > 0.05f) dt = 0.05f;   /* after a stall, don't integrate a jump */
+    vpad->last_motion_us = input->timestamp_us;
+
+    motion_update(&vpad->motion, gyro, accel, dt);
+
+    rpt->gyro_x  = gyro[0];
+    rpt->gyro_y  = gyro[1];
+    rpt->gyro_z  = gyro[2];
+    rpt->accel_x = accel[0];
+    rpt->accel_y = accel[1];
+    rpt->accel_z = accel[2];
+
+    if (input->has_orientation) {
+        rpt->orient_x = input->orient_x;
+        rpt->orient_y = input->orient_y;
+        rpt->orient_z = input->orient_z;
+        rpt->orient_w = input->orient_w;
+    } else {
+        rpt->orient_w = vpad->motion.q[0];
+        rpt->orient_x = vpad->motion.q[1];
+        rpt->orient_y = vpad->motion.q[2];
+        rpt->orient_z = vpad->motion.q[3];
+    }
+}
+
 Vpad *vpad_create(uint32_t user_id)
 {
     if (g_hid_fd < 0) return NULL;
@@ -56,7 +104,8 @@ Vpad *vpad_create(uint32_t user_id)
     vpad->report.right_stick_x = 128;
     vpad->report.right_stick_y = 128;
     vpad->report.active        = 1;
-    vpad->report.orient_w      = 1.0f;
+    motion_reset(&vpad->motion);
+    vpad_rest_motion(vpad);
 
     return vpad;
 }
@@ -96,11 +145,13 @@ int vpad_submit_input(Vpad *vpad, const NormalizedInput *input)
     rpt->r2_analog     = input->r2_analog;
     rpt->active        = 1;
 
-    if (input->has_orientation) {
-        rpt->orient_x = input->orient_x;
-        rpt->orient_y = input->orient_y;
-        rpt->orient_z = input->orient_z;
-        rpt->orient_w = input->orient_w;
+    if (input->has_motion) {
+        vpad_update_motion(vpad, input);
+    } else if (vpad->last_motion_us) {
+        /* Motion stopped (neutral frame during a USB drop): back to rest. */
+        vpad->last_motion_us = 0;
+        motion_reset(&vpad->motion);
+        vpad_rest_motion(vpad);
     }
 
     HidRequest req;

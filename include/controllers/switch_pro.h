@@ -65,9 +65,10 @@
 #define SWITCH_STICK_MIN     512
 #define SWITCH_STICK_MAX     3584
 
-/* IMU sensitivity defaults */
-#define SWITCH_ACCEL_SCALE   (8192.0f)   /* LSB per g (±4g range) */
-#define SWITCH_GYRO_SCALE    (13371.0f)  /* LSB per dps (±2000dps range) */
+/* IMU sensitivity defaults, as SDL's hid_switch uses without factory
+ * calibration */
+#define SWITCH_ACCEL_SCALE   (4096.0f)   /* LSB per g (±8 g range) */
+#define SWITCH_GYRO_SCALE    (14.2842f)  /* LSB per dps (±2000 dps range) */
 
 /* Raw 0x30 report layout */
 typedef struct __attribute__((packed)) {

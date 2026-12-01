@@ -20,7 +20,9 @@ SRCS = \
     src/main.c \
     src/controller.c \
     src/vpad.c \
+    src/motion.c \
     src/controllers/switch_pro.c \
+    src/controllers/switch2_pro.c \
     src/controllers/xbox360.c \
     src/transport/usb.c
 

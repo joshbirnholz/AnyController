@@ -45,12 +45,15 @@ typedef struct {
     uint8_t l2_analog;
     uint8_t r2_analog;
 
-    /* Motion — raw sensor values, controller-specific scaling applied */
+    /* Motion, in PlayStation axes (the same as SDL's): X right, Y up out of
+     * the face, Z toward the player. Lying flat, accel_y is +9.8. Gyro is
+     * right-handed about those axes. Drivers convert to these. */
     bool has_motion;
     float accel_x, accel_y, accel_z;       /* m/s^2 */
     float gyro_x, gyro_y, gyro_z;          /* rad/s */
 
-    /* Orientation quaternion (computed from motion if available) */
+    /* Orientation quaternion. Leave has_orientation false and vpad.c fuses
+     * one from the gyro and accelerometer. */
     bool has_orientation;
     float orient_x, orient_y, orient_z, orient_w;
 
@@ -70,6 +73,12 @@ typedef struct controller_driver {
     /* USB identifiers for this controller */
     uint16_t  vendor_id;
     uint16_t  product_id;
+
+    /* Optional second interface with bulk endpoints for commands (Switch 2
+     * controllers). The transport claims it and opens its endpoints when
+     * has_bulk_iface is set. */
+    bool      has_bulk_iface;
+    uint8_t   bulk_iface;
 
     /* Initialize driver state. Returns 0 on success. */
     int  (*init)(struct controller *ctrl);

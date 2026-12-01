@@ -31,6 +31,9 @@ jobs:
           sudo unzip -q -o -d /opt sdk.zip
           sudo chmod -R +x /opt/ps5-payload-sdk/bin
 
+      - name: Host tests
+        run: make -C tests
+
       # -Wall -Wextra -Werror: any warning fails the build.
       - name: Build
         run: |

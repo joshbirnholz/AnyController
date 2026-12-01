@@ -15,6 +15,7 @@ Use non-PlayStation controllers on a jailbroken PS5. AnyController is an ELF pay
 | Controller | Connection | Status |
 |---|---|---|
 | Nintendo Switch Pro Controller (`057e:2009`) | USB cable | Working |
+| Nintendo Switch 2 Pro Controller (`057e:2069`) | USB cable | Untested on PS5 |
 | Xbox 360 / XInput controllers (`045e:028e`) | USB cable or 2.4GHz dongle | Working |
 | GameSir T4 Pro | 2.4GHz dongle (X-input mode) | Working |
 
@@ -52,7 +53,7 @@ Buttons are mapped **by position**, so the bottom face button is always Cross:
   <img src="docs/button-mapping.svg" width="100%" alt="Switch Pro B, A, Y, X and Xbox A, B, X, Y map by position to Cross, Circle, Square and Triangle">
 </p>
 
-| PS5 | Switch Pro | Xbox / XInput |
+| PS5 | Switch Pro / Switch 2 Pro | Xbox / XInput |
 |---|---|---|
 | Cross ✕ | B | A |
 | Circle ○ | A | B |
@@ -60,11 +61,19 @@ Buttons are mapped **by position**, so the bottom face button is always Cross:
 | Triangle △ | X | Y |
 | L1 / R1 | L / R | LB / RB |
 | L2 / R2 | ZL / ZR (digital) | LT / RT (analog) |
-| L3 / R3 | Stick clicks | Stick clicks |
+| L3 / R3 | Stick clicks (Switch 2 Pro: also GL / GR) | Stick clicks |
 | Options | + | Start |
 | Create | − | Back |
 | Touchpad click | Capture | — |
 | PS button | Home | Guide |
+
+The Switch 2 Pro Controller's C button isn't mapped.
+
+## Motion controls
+
+Both Switch Pro Controllers pass their gyro and accelerometer to the virtual DualSense, converted to PlayStation's axes and units (angular velocity in rad/s, acceleration in g). AnyController also works out the controller's orientation from them, since nothing else does that for a virtual pad. A controller without motion sensors reports a DualSense lying still.
+
+The gyro's drift is corrected automatically whenever the controller rests still for about a second.
 
 ## Building
 
@@ -100,12 +109,16 @@ The [Release workflow](.github/workflows/release.yml) builds the payload and pub
 - **Virtual DualSense:** `/dev/hid` accepts three ioctls (add device, insert input, delete device) that libScePad uses for virtual pads, and it doesn't check who is calling. A payload can register a pad the kernel treats as a real DualSense. Interface discovered by [FGG-XSense](https://github.com/FGGstore/FGG-XSense). See [`src/vpad.c`](src/vpad.c).
 - **USB access:** the PS5 has no `uhid` device. Controllers appear only as FreeBSD `ugen` nodes (`/dev/usb/B.A.E`). AnyController identifies devices by their USB descriptor, detaches Sony's HID driver, claims the interface and reads reports from the interrupt endpoints. See [`src/transport/usb.c`](src/transport/usb.c).
 - **Switch Pro Controller:** over USB it drops off the bus every second or so until the host sends the USB handshake and the "no timeout" command. The driver sends the same sequence as Linux's `hid-nintendo`, then enables full 0x30 reports and the motion sensor. See [`src/controllers/switch_pro.c`](src/controllers/switch_pro.c).
+- **Switch 2 Pro Controller:** next to its HID interface it has a vendor interface with bulk endpoints that takes commands. It sends no input until the host runs SDL's init sequence over bulk and asks it to start. AnyController reads the stick and gyro calibration from the controller's flash, asks for report `0x05` (which has raw gyro and accelerometer data) and starts input. See [`src/controllers/switch2_pro.c`](src/controllers/switch2_pro.c).
+- **Motion:** the virtual pad's report has the orientation quaternion at `0x78`, angular velocity at `0x88` and acceleration at `0x94`, all floats (layout from [ps5-gamepad-bridge](https://github.com/thejswaggart/ps5-gamepad-bridge)). Orientation comes from a Mahony filter over gyro and accelerometer. See [`src/motion.c`](src/motion.c).
 - **Xbox 360 / XInput:** standard 20-byte input reports. The driver sends the player-LED command on connect, which also makes multi-mode dongles stay in X-input mode instead of cycling. See [`src/controllers/xbox360.c`](src/controllers/xbox360.c).
 - **Brief drops:** if a controller drops off USB, its virtual DualSense is kept for 3 seconds. A quick reconnect then resumes on the same pad, without a disconnect or user re-pick.
 
 ### Adding a controller
 
-Each controller type is a `ControllerDriver` (see [`include/controller.h`](include/controller.h)): a VID/PID, an optional `setup` step for handshakes, and a `parse_input` that turns raw reports into a `NormalizedInput`. Register it in [`src/controller.c`](src/controller.c).
+Each controller type is a `ControllerDriver` (see [`include/controller.h`](include/controller.h)): a VID/PID, an optional `setup` step for handshakes, and a `parse_input` that turns raw reports into a `NormalizedInput`, including motion in PlayStation axes. A driver that takes commands on a second, bulk interface sets `has_bulk_iface` and uses `usb_bulk_write` / `usb_bulk_read`. Register it in [`src/controller.c`](src/controller.c).
+
+Report parsing and the motion filter have host tests that don't need the SDK: `make -C tests`.
 
 ## Debugging
 
@@ -121,7 +134,8 @@ AnyController logs to the kernel log. With a klog server running on the console 
 
 - Bluetooth controllers
 - Rumble from games, and the light bar
-- Motion controls (gyro)
+- Rumble on the Switch 2 Pro Controller
+- The touchpad
 - Other controller families (Xbox One/Series, DualShock 4, generic HID gamepads)
 - The Create button bit is unverified
 
@@ -131,6 +145,8 @@ AnyController logs to the kernel log. With a klog server running on the console 
 - [ps5-payload-dev](https://github.com/ps5-payload-dev): the payload SDK, ELF loader and klog server
 - [dekuNukem/Nintendo_Switch_Reverse_Engineering](https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering): Switch controller protocol
 - Linux `hid-nintendo` and `xpad` drivers: reference handshake sequences
+- [SDL](https://github.com/libsdl-org/SDL)'s `SDL_hidapi_switch2.c` and [switchbrew](https://switchbrew.org/wiki/Switch_2:_Pro_Controller): Switch 2 controller USB protocol
+- [ps5-gamepad-bridge](https://github.com/thejswaggart/ps5-gamepad-bridge): motion fields of the virtual pad report
 - [MissionControl](https://github.com/ndeadly/MissionControl) and [PoorDS4](https://github.com/ItsBlurf/PoorDS4): inspiration
 
 ## License

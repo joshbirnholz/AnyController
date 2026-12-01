@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <time.h>
 #include <dirent.h>
 #include <sys/ioctl.h>
 #include <dev/usb/usb.h>
@@ -48,6 +49,81 @@ static void reject(const char *name)
         snprintf(rejected[rejected_count++], NAME_LEN, "%s", name);
 }
 
+/* Endpoint numbers of one interface, read from the configuration
+ * descriptor. -1 where the interface has no such endpoint. */
+typedef struct {
+    int intr_in, intr_out, bulk_in, bulk_out;
+} IfaceEndpoints;
+
+static bool read_config_desc(int cfd, uint8_t *buf, int max, int *len)
+{
+    /* 0xFF (USB_UNCONFIG_INDEX) asks ugen for the active configuration;
+     * fall back to configuration 0 if it doesn't take that. */
+    const uint8_t indexes[2] = {USB_UNCONFIG_INDEX, 0};
+    for (int i = 0; i < 2; i++) {
+        struct usb_gen_descriptor gd;
+        memset(&gd, 0, sizeof(gd));
+        memset(buf, 0, max);
+        gd.ugd_data = buf;
+        gd.ugd_maxlen = (uint16_t)max;
+        gd.ugd_config_index = indexes[i];
+        if (ioctl(cfd, USB_GET_FULL_DESC, &gd) == 0 && gd.ugd_actlen >= 9) {
+            *len = gd.ugd_actlen;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool find_endpoints(const uint8_t *desc, int len, int iface, IfaceEndpoints *out)
+{
+    out->intr_in = out->intr_out = out->bulk_in = out->bulk_out = -1;
+    bool in_iface = false, found = false;
+    for (int off = 0; off + 2 <= len; ) {
+        int dlen = desc[off];
+        int type = desc[off + 1];
+        if (dlen < 2 || off + dlen > len) break;
+        if (type == UDESC_INTERFACE && dlen >= 9) {
+            /* Alternate setting 0 only */
+            in_iface = desc[off + 2] == iface && desc[off + 3] == 0;
+            found |= in_iface;
+        } else if (type == UDESC_ENDPOINT && dlen >= 7 && in_iface) {
+            int addr = desc[off + 2];
+            int xfer = UE_GET_XFERTYPE(desc[off + 3]);
+            int num  = UE_GET_ADDR(addr);
+            bool in  = UE_GET_DIR(addr) == UE_DIR_IN;
+            int *slot = NULL;
+            if (xfer == UE_INTERRUPT) slot = in ? &out->intr_in : &out->intr_out;
+            else if (xfer == UE_BULK) slot = in ? &out->bulk_in : &out->bulk_out;
+            if (slot && *slot < 0) *slot = num;
+        }
+        off += dlen;
+    }
+    return found;
+}
+
+static int open_ep(const char *name, int ep, int flags)
+{
+    char path[64];
+    if (ep < 0) return -1;
+    snprintf(path, sizeof(path), "/dev/usb/%s.%d", name, ep);
+    int fd = open(path, flags | O_NONBLOCK);
+    if (fd >= 0 && (flags & O_ACCMODE) == O_RDONLY) {
+        int one = 1;
+        ioctl(fd, USB_SET_RX_SHORT_XFER, &one);
+    }
+    return fd;
+}
+
+static void claim_iface(int cfd, const char *name, int iface)
+{
+    int i = iface;
+    ioctl(cfd, USB_IFACE_DRIVER_DETACH, &i);
+    i = iface;
+    if (ioctl(cfd, USB_CLAIM_INTERFACE, &i) != 0)
+        klog_printf("[AnyController] usb %s: claim interface %d errno=%d\n", name, iface, errno);
+}
+
 static int try_open(const char *name, Controller *ctrl)
 {
     char path[64];
@@ -80,25 +156,37 @@ static int try_open(const char *name, Controller *ctrl)
         return -1;
     }
 
-    int iface = 0;
-    ioctl(cfd, USB_IFACE_DRIVER_DETACH, &iface);
-    iface = 0;
-    if (ioctl(cfd, USB_CLAIM_INTERFACE, &iface) != 0)
-        klog_printf("[AnyController] usb %s: claim interface errno=%d\n", name, errno);
+    claim_iface(cfd, name, 0);
 
-    /* ugen exposes each direction of an endpoint separately and refuses an
-     * open in a direction the endpoint lacks (EPERM), so probe for the first
-     * IN and first OUT endpoint instead of assuming one bidirectional ep. */
+    static uint8_t cdesc[1024];
+    int cdesc_len = 0;
+    IfaceEndpoints hid = {-1, -1, -1, -1}, bulk = {-1, -1, -1, -1};
+    bool have_desc = read_config_desc(cfd, cdesc, sizeof(cdesc), &cdesc_len);
+    if (have_desc)
+        find_endpoints(cdesc, cdesc_len, 0, &hid);
+
     int in_fd = -1, out_fd = -1, in_ep = 0, out_ep = 0;
-    for (int ep = 1; ep <= USB_MAX_ENDPOINT && in_fd < 0; ep++) {
-        snprintf(path, sizeof(path), "/dev/usb/%s.%d", name, ep);
-        in_fd = open(path, O_RDONLY | O_NONBLOCK);
-        in_ep = ep;
-    }
-    for (int ep = 1; ep <= USB_MAX_ENDPOINT && out_fd < 0; ep++) {
-        snprintf(path, sizeof(path), "/dev/usb/%s.%d", name, ep);
-        out_fd = open(path, O_WRONLY | O_NONBLOCK);
-        out_ep = ep;
+    if (hid.intr_in >= 0) {
+        /* Use interface 0's interrupt endpoints from the descriptor. */
+        in_ep = hid.intr_in;
+        in_fd = open_ep(name, in_ep, O_RDONLY);
+        if (hid.intr_out >= 0) {
+            out_ep = hid.intr_out;
+            out_fd = open_ep(name, out_ep, O_WRONLY);
+        }
+    } else {
+        /* ugen exposes each direction of an endpoint separately and refuses
+         * an open in a direction the endpoint lacks (EPERM), so probe for the
+         * first IN and first OUT endpoint instead of assuming one
+         * bidirectional ep. */
+        for (int ep = 1; ep <= USB_MAX_ENDPOINT && in_fd < 0; ep++) {
+            in_fd = open_ep(name, ep, O_RDONLY);
+            in_ep = ep;
+        }
+        for (int ep = 1; ep <= USB_MAX_ENDPOINT && out_fd < 0; ep++) {
+            out_fd = open_ep(name, ep, O_WRONLY);
+            out_ep = ep;
+        }
     }
     if (in_fd < 0) {
         klog_printf("[AnyController] usb %s: no readable endpoint, skipping device\n", name);
@@ -107,14 +195,27 @@ static int try_open(const char *name, Controller *ctrl)
         reject(name);
         return -1;
     }
-    int one = 1;
-    ioctl(in_fd, USB_SET_RX_SHORT_XFER, &one);
-    klog_printf("[AnyController] usb %s: IN ep%d, OUT %s%d\n", name, in_ep,
-                out_fd >= 0 ? "ep" : "none ", out_fd >= 0 ? out_ep : 0);
+
+    int bulk_in_fd = -1, bulk_out_fd = -1;
+    if (drv->has_bulk_iface) {
+        if (!have_desc || !find_endpoints(cdesc, cdesc_len, drv->bulk_iface, &bulk))
+            klog_printf("[AnyController] usb %s: interface %d not in descriptor\n",
+                        name, drv->bulk_iface);
+        claim_iface(cfd, name, drv->bulk_iface);
+        bulk_in_fd  = open_ep(name, bulk.bulk_in, O_RDONLY);
+        bulk_out_fd = open_ep(name, bulk.bulk_out, O_WRONLY);
+        klog_printf("[AnyController] usb %s: bulk IN ep%d fd=%d, OUT ep%d fd=%d\n", name,
+                    bulk.bulk_in, bulk_in_fd, bulk.bulk_out, bulk_out_fd);
+    }
+    klog_printf("[AnyController] usb %s: IN ep%d, OUT %s%d%s\n", name, in_ep,
+                out_fd >= 0 ? "ep" : "none ", out_fd >= 0 ? out_ep : 0,
+                have_desc ? "" : " (no config descriptor, probed)");
 
     slot->ctrl_fd    = cfd;
     slot->in_fd      = in_fd;
     slot->out_fd     = out_fd;
+    slot->bulk_in_fd  = bulk_in_fd;
+    slot->bulk_out_fd = bulk_out_fd;
     slot->vendor_id  = vid;
     slot->product_id = pid;
     snprintf(slot->name, NAME_LEN, "%s", name);
@@ -188,10 +289,57 @@ int usb_write_report(int fd, const uint8_t *buf, int len)
     return n;
 }
 
+static uint64_t now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + ts.tv_nsec / 1000000ULL;
+}
+
+int usb_bulk_write(int fd, const uint8_t *buf, int len)
+{
+    UsbDevice *dev = find_by_in_fd(fd);
+    if (!dev || dev->bulk_out_fd < 0) return -1;
+    uint64_t end = now_ms() + 200;
+    for (;;) {
+        int n = write(dev->bulk_out_fd, buf, len);
+        if (n >= 0) return n;
+        if ((errno != EAGAIN && errno != EWOULDBLOCK) || now_ms() >= end)
+            return -1;
+        usleep(1000);
+    }
+}
+
+int usb_bulk_read(int fd, uint8_t *buf, int max_len, int timeout_ms)
+{
+    UsbDevice *dev = find_by_in_fd(fd);
+    if (!dev || dev->bulk_in_fd < 0) return -1;
+    uint64_t end = now_ms() + timeout_ms;
+    int total = 0;
+    /* A reply longer than one packet can arrive as several reads; once the
+     * first part is in, wait briefly for the rest. */
+    while (total < max_len) {
+        int n = read(dev->bulk_in_fd, buf + total, max_len - total);
+        if (n > 0) {
+            total += n;
+            if (n % 64 != 0) break;   /* short packet ends the transfer */
+            end = now_ms() + 10;
+            continue;
+        }
+        if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+            return total > 0 ? total : -1;
+        if (now_ms() >= end) break;
+        usleep(1000);
+    }
+    return total;
+}
+
 static void close_device(UsbDevice *dev)
 {
     close(dev->in_fd);
     if (dev->out_fd >= 0) close(dev->out_fd);
+    if (dev->bulk_in_fd >= 0) close(dev->bulk_in_fd);
+    if (dev->bulk_out_fd >= 0) close(dev->bulk_out_fd);
     close(dev->ctrl_fd);
     dev->active = false;
 }

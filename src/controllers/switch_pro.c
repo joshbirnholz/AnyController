@@ -5,6 +5,7 @@
 
 #include "../../include/controllers/switch_pro.h"
 #include "../../include/transport/usb.h"
+#include "../../include/motion.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -110,18 +111,23 @@ static int parse_full_report(Controller *ctrl, const SwitchFullReport *rpt,
     out->right_stick_y = 255 - scale_stick_axis(ry,
         priv->cal_right.center_y, priv->cal_right.min_y, priv->cal_right.max_y);
 
-    /* --- IMU (use first sample) --- */
+    /* --- IMU: average the report's three samples, then convert to
+     * PlayStation axes the way SDL does (x = -y, y = z, z = -x). --- */
     if (priv->imu_enabled) {
+        float raw[6] = {0};
+        for (int s = 0; s < 3; s++)
+            for (int k = 0; k < 6; k++)
+                raw[k] += (float)rpt->imu[s][k] / 3.0f;
+
+        const float a = STANDARD_GRAVITY / SWITCH_ACCEL_SCALE;
+        const float g = (float)M_PI / 180.0f / SWITCH_GYRO_SCALE;
         out->has_motion = true;
-
-        /* Convert raw IMU to physical units */
-        out->accel_x = (float)rpt->imu[0][0] / SWITCH_ACCEL_SCALE * 9.81f;
-        out->accel_y = (float)rpt->imu[0][1] / SWITCH_ACCEL_SCALE * 9.81f;
-        out->accel_z = (float)rpt->imu[0][2] / SWITCH_ACCEL_SCALE * 9.81f;
-
-        out->gyro_x  = (float)rpt->imu[0][3] / SWITCH_GYRO_SCALE * (M_PI / 180.0f);
-        out->gyro_y  = (float)rpt->imu[0][4] / SWITCH_GYRO_SCALE * (M_PI / 180.0f);
-        out->gyro_z  = (float)rpt->imu[0][5] / SWITCH_GYRO_SCALE * (M_PI / 180.0f);
+        out->accel_x = -raw[1] * a;
+        out->accel_y =  raw[2] * a;
+        out->accel_z = -raw[0] * a;
+        out->gyro_x  = -raw[4] * g;
+        out->gyro_y  =  raw[5] * g;
+        out->gyro_z  = -raw[3] * g;
     }
 
     /* --- Battery --- */

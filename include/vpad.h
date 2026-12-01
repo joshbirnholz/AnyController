@@ -13,6 +13,7 @@
 #include "anycontroller.h"
 #include "sce_pad.h"
 #include "controller.h"
+#include "motion.h"
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -66,21 +67,33 @@ typedef struct __attribute__((packed)) {
     uint8_t  reserved1;         /* 0x16 */
     uint8_t  active;            /* 0x17: libScePad always writes 1 */
     uint8_t  reserved2[0x60];   /* 0x18 */
-    float    orient_x;          /* 0x78: motion block, eight floats */
+    /* Motion. Layout from ps5-gamepad-bridge (client/hidpad.c), whose rest
+     * pose is Remote Play's: identity orientation, no rotation, gravity
+     * (0, 1, 0). Axes are PlayStation's (see motion.h). */
+    float    orient_x;          /* 0x78: orientation quaternion */
     float    orient_y;
     float    orient_z;
     float    orient_w;
-    float    motion_rest[4];    /* 0x88 */
-    uint8_t  reserved3[0x08];   /* 0x98 */
+    float    gyro_x;            /* 0x88: angular velocity, rad/s */
+    float    gyro_y;
+    float    gyro_z;
+    float    accel_x;           /* 0x94: acceleration, g */
+    float    accel_y;
+    float    accel_z;
 } VpadReport;
 
 _Static_assert(sizeof(VpadReport) == 0xA0, "kernel reads a 0xA0-byte report");
+_Static_assert(__builtin_offsetof(VpadReport, orient_x) == 0x78, "orientation at 0x78");
+_Static_assert(__builtin_offsetof(VpadReport, gyro_x) == 0x88, "angular velocity at 0x88");
+_Static_assert(__builtin_offsetof(VpadReport, accel_x) == 0x94, "acceleration at 0x94");
 
 typedef struct {
     int32_t     handle;
     uint32_t    user_id;
     bool        active;
     VpadReport  report;
+    MotionFilter motion;
+    uint64_t    last_motion_us;
 } Vpad;
 
 /* Open /dev/hid. Returns 0 on success. */

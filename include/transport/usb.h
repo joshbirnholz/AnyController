@@ -19,6 +19,8 @@ typedef struct {
     int       ctrl_fd;      /* /dev/usb/B.A.0 — held to keep the interface claimed */
     int       in_fd;        /* first interrupt IN endpoint — reports from the pad */
     int       out_fd;       /* first OUT endpoint — commands to the pad, or -1 */
+    int       bulk_in_fd;   /* vendor bulk IN (driver's bulk_iface), or -1 */
+    int       bulk_out_fd;  /* vendor bulk OUT (driver's bulk_iface), or -1 */
     uint16_t  vendor_id;
     uint16_t  product_id;
     char      name[16];     /* "B.A" */
@@ -37,6 +39,14 @@ int usb_read_report(int fd, uint8_t *buf, int max_len);
 /* Write one raw report to the OUT endpoint of the device whose IN endpoint
  * is fd (ctrl->fd). Returns bytes written, or -1 on error. */
 int usb_write_report(int fd, const uint8_t *buf, int len);
+
+/* Bulk command channel, for drivers with a bulk_iface (the Switch 2
+ * controllers take commands on a vendor interface next to their HID one).
+ * fd is ctrl->fd. Write returns bytes written or -1. Read collects up to
+ * max_len bytes of one reply, waiting up to timeout_ms for the first byte;
+ * returns the byte count (0 on timeout) or -1 on error. */
+int usb_bulk_write(int fd, const uint8_t *buf, int len);
+int usb_bulk_read(int fd, uint8_t *buf, int max_len, int timeout_ms);
 
 /* Close a controller opened by usb_open_next_controller (by its fd). */
 void usb_close_device(int fd);
