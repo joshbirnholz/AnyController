@@ -399,7 +399,7 @@ static void encode_hd_rumble(uint16_t hi_freq, uint16_t hi_amp, uint16_t lo_freq
 }
 
 /* Motor level 0..255 to HD rumble amplitude. Square-root curve: games on
- * PS5 (Astro's Playroom, through the system's haptics fallback) drive both
+ * PS5 (GTA VI, a haptics game, through the system's fallback) drive both
  * motors at only ~50/255, which a linear map turns into a barely felt
  * buzz on the Switch 2's actuators. */
 static uint16_t rumble_amp(uint8_t level)
