@@ -13,6 +13,7 @@
 /* The driver's bulk channel isn't exercised here. */
 int usb_bulk_write(int fd, const uint8_t *b, int l){(void)fd;(void)b;return l;}
 int usb_bulk_read(int fd, uint8_t *b, int m, int t){(void)fd;(void)b;(void)m;(void)t;return 0;}
+void usb_audio_unmute(int fd){(void)fd;}
 static int fails;
 #define CHECK(c, ...) do{ if(!(c)){fails++;printf("FAIL %s:%d ",__FILE__,__LINE__);printf(__VA_ARGS__);printf("\n");} }while(0)
 int main(void){

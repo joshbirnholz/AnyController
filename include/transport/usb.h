@@ -48,6 +48,10 @@ int usb_write_report(int fd, const uint8_t *buf, int len);
 int usb_bulk_write(int fd, const uint8_t *buf, int len);
 int usb_bulk_read(int fd, uint8_t *buf, int max_len, int timeout_ms);
 
+/* Log the controller's USB audio (UAC1) mute and volume controls, and
+ * unmute it / raise its volume from the minimum if needed. */
+void usb_audio_unmute(int fd);
+
 /* Close a controller opened by usb_open_next_controller (by its fd). */
 void usb_close_device(int fd);
 

@@ -230,6 +230,10 @@ static int switch2_pro_setup(Controller *ctrl)
     bool go    = command(ctrl, "start output", S2C_REPORT, S2C_REPORT_START, start, sizeof(start));
     bool led   = command(ctrl, "player LEDs", S2C_LEDS, S2C_LEDS_SET, leds, sizeof(leds));
 
+    /* Headphone jack: the controller is also a USB audio device. Make
+     * sure it isn't left muted or at minimum volume. */
+    usb_audio_unmute(ctrl->fd);
+
     klog_printf("[AnyController] switch2: setup mask=%d features=%d format=%d start=%d leds=%d\n",
                 mask, feat, fmt, go, led);
     /* Replies are informational: SDL doesn't check them either. If input
@@ -278,7 +282,7 @@ static void map_buttons(uint32_t b, NormalizedInput *out)
     out->create     = !!(b & S2_BTN_MINUS);
     out->ps_button  = !!(b & S2_BTN_HOME);
     out->touchpad   = !!(b & S2_BTN_CAPTURE);
-    /* C has no DualSense counterpart; left unmapped. */
+    out->mute       = !!(b & S2_BTN_C);   /* C sits where DualSense's mute is */
 }
 
 static void map_sticks(Switch2ProPrivate *priv, const uint8_t *l, const uint8_t *r,

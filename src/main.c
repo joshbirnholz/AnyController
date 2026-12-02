@@ -116,7 +116,7 @@ typedef struct {
     unsigned total_reports;
     unsigned submits_failed;
     bool     stalled;
-    bool     ps_down;
+    uint32_t buttons;
 } SlotStats;
 
 static SlotStats stats[MAX_CONTROLLERS];
@@ -320,10 +320,14 @@ static void poll_slot(int i, uint64_t now)
     }
 
     if (have_input) {
-        if (input.ps_button != st->ps_down) {
-            st->ps_down = input.ps_button;
-            klog_printf("[AnyController] slot %d: Home/PS %s\n", i,
-                        input.ps_button ? "pressed" : "released");
+        /* Log every change of the button word sent to the PS5, so a wrong
+         * mapping can be told apart from a wrong bit. */
+        uint32_t word = vpad_button_word(&input);
+        if (word != st->buttons) {
+            char names[160];
+            st->buttons = word;
+            vpad_describe_buttons(word, names, sizeof(names));
+            klog_printf("[AnyController] slot %d: buttons 0x%08x %s\n", i, word, names);
         }
         input.timestamp_us = now;
         if (vpad_submit_input(vpads[i], &input) != 0 && st->submits_failed++ == 0)

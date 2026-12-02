@@ -102,6 +102,10 @@ int vpad_init(void);
 /* Register a virtual DualSense owned by user_id. NULL on failure (errno set). */
 Vpad *vpad_create(uint32_t user_id);
 
+/* The SCE_PAD_BUTTON_* word sent for this input, and its names for logs. */
+uint32_t vpad_button_word(const NormalizedInput *input);
+void vpad_describe_buttons(uint32_t buttons, char *out, int len);
+
 /* Translate and submit one frame of input. Returns 0 on success. */
 int vpad_submit_input(Vpad *vpad, const NormalizedInput *input);
 

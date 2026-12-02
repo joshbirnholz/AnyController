@@ -5,6 +5,7 @@
 #ifndef SCE_PAD_H
 #define SCE_PAD_H
 
+#define SCE_PAD_BUTTON_CREATE        0x00000001  /* per ps5-gamepad-bridge */
 #define SCE_PAD_BUTTON_L3            0x00000002
 #define SCE_PAD_BUTTON_R3            0x00000004
 #define SCE_PAD_BUTTON_OPTIONS       0x00000008
@@ -22,6 +23,6 @@
 #define SCE_PAD_BUTTON_SQUARE        0x00008000
 #define SCE_PAD_BUTTON_PS            0x00010000  /* verified: opens control center */
 #define SCE_PAD_BUTTON_TOUCH_PAD     0x00100000
-#define SCE_PAD_BUTTON_CREATE        0x00200000  /* unverified */
+#define SCE_PAD_BUTTON_MUTE          0x00200000  /* guess: untested */
 
 #endif /* SCE_PAD_H */

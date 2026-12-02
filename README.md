@@ -67,7 +67,7 @@ Buttons are mapped **by position**, so the bottom face button is always Cross:
 | Touchpad click | Capture | — |
 | PS button | Home | Guide |
 
-The Switch 2 Pro Controller's C button isn't mapped.
+The Switch 2 Pro Controller's C button presses the DualSense's mic mute button (that bit is a guess so far).
 
 ## Motion controls
 
@@ -122,7 +122,7 @@ Report parsing and the motion filter have host tests that don't need the SDK: `m
 
 ## Debugging
 
-AnyController logs to the kernel log. With a klog server running on the console (port 3232), you'll see attach and detach events, per-5-second report counts and any errors:
+AnyController logs to the kernel log. With a klog server running on the console (port 3232), you'll see attach and detach events, every change of the buttons sent to the PS5, per-5-second report counts and any errors:
 
 ```
 [AnyController] usb 2.2: opened Switch Pro Controller (057e:2009)
@@ -137,7 +137,7 @@ AnyController logs to the kernel log. With a klog server running on the console 
 - Rumble on the Switch 2 Pro Controller
 - The touchpad
 - Other controller families (Xbox One/Series, DualShock 4, generic HID gamepads)
-- The Create button bit is unverified
+- The Create and mic mute button bits are unverified
 
 ## Credits
 

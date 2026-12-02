@@ -84,7 +84,8 @@ static bool find_endpoints(const uint8_t *desc, int len, int iface, IfaceEndpoin
         int type = desc[off + 1];
         if (dlen < 2 || off + dlen > len) break;
         if (type == UDESC_INTERFACE && dlen >= 9) {
-            /* Alternate setting 0 only */
+            /* Alternate setting 0 only; an interface's alternate settings
+             * follow it, so another number ends it. */
             in_iface = desc[off + 2] == iface && desc[off + 3] == 0;
             found |= in_iface;
         } else if (type == UDESC_ENDPOINT && dlen >= 7 && in_iface) {
@@ -332,6 +333,93 @@ int usb_bulk_read(int fd, uint8_t *buf, int max_len, int timeout_ms)
         usleep(1000);
     }
     return total;
+}
+
+/* ---------- USB Audio Class 1 controls ---------- */
+
+#ifndef USB_SHORT_XFER_OK
+#define USB_SHORT_XFER_OK 0x0004   /* usbdi.h, kernel-only */
+#endif
+
+#define UAC_SET_CUR   0x01
+#define UAC_GET_CUR   0x81
+#define UAC_GET_MIN   0x82
+#define UAC_GET_MAX   0x83
+#define UAC_MUTE      0x01
+#define UAC_VOLUME    0x02
+
+static int audio_req(int cfd, bool get, uint8_t req, uint8_t cs, uint8_t ch,
+                     uint8_t unit, uint8_t iface, void *data, uint16_t len)
+{
+    struct usb_ctl_request r;
+    memset(&r, 0, sizeof(r));
+    r.ucr_data = data;
+    r.ucr_flags = USB_SHORT_XFER_OK;
+    r.ucr_request.bmRequestType = (get ? UT_READ : UT_WRITE) | UT_CLASS | UT_INTERFACE;
+    r.ucr_request.bRequest = req;
+    USETW(r.ucr_request.wValue, (uint16_t)((cs << 8) | ch));
+    USETW(r.ucr_request.wIndex, (uint16_t)((unit << 8) | iface));
+    USETW(r.ucr_request.wLength, len);
+    return ioctl(cfd, USB_DO_REQUEST, &r);
+}
+
+void usb_audio_unmute(int fd)
+{
+    UsbDevice *dev = find_by_in_fd(fd);
+    static uint8_t cdesc[1024];
+    int len = 0;
+    if (!dev || !read_config_desc(dev->ctrl_fd, cdesc, sizeof(cdesc), &len)) return;
+
+    int ac_iface = -1, units = 0;
+    for (int off = 0; off + 2 <= len; ) {
+        int dlen = cdesc[off], type = cdesc[off + 1];
+        if (dlen < 2 || off + dlen > len) break;
+        if (type == UDESC_INTERFACE && dlen >= 9) {
+            /* Audio class 1, subclass 1: AudioControl */
+            ac_iface = (cdesc[off + 5] == 1 && cdesc[off + 6] == 1) ? cdesc[off + 2] : -1;
+        } else if (type == 0x24 && ac_iface >= 0 && dlen >= 7 && cdesc[off + 2] == 0x06) {
+            /* Feature unit: id, source, control size, controls per channel */
+            uint8_t unit = cdesc[off + 3];
+            int csize = cdesc[off + 5];
+            int nch = csize ? (dlen - 7) / csize : 0;
+            units++;
+            for (int ch = 0; ch < nch && csize; ch++) {
+                uint8_t ctl = cdesc[off + 6 + ch * csize];
+                if (ctl & 0x01) {
+                    uint8_t mute = 0xFF;
+                    audio_req(dev->ctrl_fd, true, UAC_GET_CUR, UAC_MUTE, ch, unit, ac_iface, &mute, 1);
+                    if (mute == 1) {
+                        uint8_t off_ = 0;
+                        int r = audio_req(dev->ctrl_fd, false, UAC_SET_CUR, UAC_MUTE, ch, unit,
+                                          ac_iface, &off_, 1);
+                        klog_printf("[AnyController] usb %s: audio unit %u ch %d was muted, unmute -> %d\n",
+                                    dev->name, unit, ch, r);
+                    } else {
+                        klog_printf("[AnyController] usb %s: audio unit %u ch %d mute=%u\n",
+                                    dev->name, unit, ch, mute);
+                    }
+                }
+                if (ctl & 0x02) {
+                    int16_t cur = 0, min = 0, max = 0;
+                    audio_req(dev->ctrl_fd, true, UAC_GET_CUR, UAC_VOLUME, ch, unit, ac_iface, &cur, 2);
+                    audio_req(dev->ctrl_fd, true, UAC_GET_MIN, UAC_VOLUME, ch, unit, ac_iface, &min, 2);
+                    audio_req(dev->ctrl_fd, true, UAC_GET_MAX, UAC_VOLUME, ch, unit, ac_iface, &max, 2);
+                    klog_printf("[AnyController] usb %s: audio unit %u ch %d volume %d (min %d max %d, 1/256 dB)\n",
+                                dev->name, unit, ch, cur, min, max);
+                    if (cur <= min && max > min) {
+                        /* At the bottom: set 0 dB (or the top, if lower). */
+                        int16_t want = max < 0 ? max : (min > 0 ? min : 0);
+                        int r = audio_req(dev->ctrl_fd, false, UAC_SET_CUR, UAC_VOLUME, ch, unit,
+                                          ac_iface, &want, 2);
+                        klog_printf("[AnyController] usb %s: audio unit %u ch %d volume -> %d: %d\n",
+                                    dev->name, unit, ch, want, r);
+                    }
+                }
+            }
+        }
+        off += dlen;
+    }
+    klog_printf("[AnyController] usb %s: %d audio feature units\n", dev->name, units);
 }
 
 static void close_device(UsbDevice *dev)

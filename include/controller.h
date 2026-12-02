@@ -34,6 +34,7 @@ typedef struct {
     bool create;     /* Select / - / View / Share */
     bool ps_button;  /* Home / Guide / PS */
     bool touchpad;   /* Touchpad click (emulated via capture on Switch) */
+    bool mute;       /* DualSense mic mute button */
 
     /* Analog sticks — normalized to 0..255, center 128 */
     uint8_t left_stick_x;

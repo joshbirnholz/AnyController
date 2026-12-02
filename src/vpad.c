@@ -4,6 +4,7 @@
 
 #include "../include/vpad.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -110,11 +111,8 @@ Vpad *vpad_create(uint32_t user_id)
     return vpad;
 }
 
-int vpad_submit_input(Vpad *vpad, const NormalizedInput *input)
+uint32_t vpad_button_word(const NormalizedInput *input)
 {
-    if (!vpad || !vpad->active) return -1;
-
-    VpadReport *rpt = &vpad->report;
     uint32_t buttons = 0;
 
     if (input->cross)      buttons |= SCE_PAD_BUTTON_CROSS;
@@ -132,9 +130,44 @@ int vpad_submit_input(Vpad *vpad, const NormalizedInput *input)
     if (input->options)    buttons |= SCE_PAD_BUTTON_OPTIONS;
     if (input->create)     buttons |= SCE_PAD_BUTTON_CREATE;
     if (input->touchpad)   buttons |= SCE_PAD_BUTTON_TOUCH_PAD;
+    if (input->mute)       buttons |= SCE_PAD_BUTTON_MUTE;
     if (input->ps_button)  buttons |= SCE_PAD_BUTTON_PS;
     if (input->l2_analog > 128) buttons |= SCE_PAD_BUTTON_L2;
     if (input->r2_analog > 128) buttons |= SCE_PAD_BUTTON_R2;
+    return buttons;
+}
+
+void vpad_describe_buttons(uint32_t b, char *out, int len)
+{
+    static const struct { uint32_t bit; const char *name; } names[] = {
+        {SCE_PAD_BUTTON_CROSS, "Cross"}, {SCE_PAD_BUTTON_CIRCLE, "Circle"},
+        {SCE_PAD_BUTTON_SQUARE, "Square"}, {SCE_PAD_BUTTON_TRIANGLE, "Triangle"},
+        {SCE_PAD_BUTTON_L1, "L1"}, {SCE_PAD_BUTTON_R1, "R1"},
+        {SCE_PAD_BUTTON_L2, "L2"}, {SCE_PAD_BUTTON_R2, "R2"},
+        {SCE_PAD_BUTTON_L3, "L3"}, {SCE_PAD_BUTTON_R3, "R3"},
+        {SCE_PAD_BUTTON_UP, "Up"}, {SCE_PAD_BUTTON_DOWN, "Down"},
+        {SCE_PAD_BUTTON_LEFT, "Left"}, {SCE_PAD_BUTTON_RIGHT, "Right"},
+        {SCE_PAD_BUTTON_OPTIONS, "Options"}, {SCE_PAD_BUTTON_CREATE, "Create"},
+        {SCE_PAD_BUTTON_TOUCH_PAD, "Touchpad"}, {SCE_PAD_BUTTON_PS, "PS"},
+        {SCE_PAD_BUTTON_MUTE, "Mute?"},
+    };
+    int used = 0;
+    out[0] = 0;
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (!(b & names[i].bit)) continue;
+        int n = snprintf(out + used, len - used, "%s%s", used ? " " : "", names[i].name);
+        if (n < 0 || n >= len - used) break;
+        used += n;
+    }
+    if (!used) snprintf(out, len, "none");
+}
+
+int vpad_submit_input(Vpad *vpad, const NormalizedInput *input)
+{
+    if (!vpad || !vpad->active) return -1;
+
+    VpadReport *rpt = &vpad->report;
+    uint32_t buttons = vpad_button_word(input);
 
     rpt->buttons       = buttons;
     rpt->left_stick_x  = input->left_stick_x;
