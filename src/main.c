@@ -120,7 +120,7 @@ typedef struct {
     uint32_t buttons;
     uint8_t  motors[2];          /* last rumble sent */
     uint64_t last_rumble_us;
-    uint8_t  last_out[2 + 3 + 24];   /* for logging output changes */
+    uint8_t  last_out[2 + 3 + 24 + 4 + 2 + 24 + 4];   /* for logging output changes */
     unsigned out_logs;
 } SlotStats;
 
@@ -301,6 +301,10 @@ static void update_output(int i, uint64_t now)
     memcpy(snap, out.motors, 2);
     memcpy(snap + 2, out.color, 3);
     memcpy(snap + 5, out.triggers, 24);
+    memcpy(snap + 29, &out.flag_a, 4);
+    memcpy(snap + 33, out.flags, 2);
+    memcpy(snap + 35, out.values, 24);
+    memcpy(snap + 59, &out.flag_b, 4);
     if (memcmp(snap, st->last_out, sizeof(snap)) != 0) {
         memcpy(st->last_out, snap, sizeof(snap));
         if (st->out_logs++ < MAX_OUTPUT_LOGS) {
@@ -308,9 +312,11 @@ static void update_output(int i, uint64_t now)
             for (int k = 0; k < 24; k++)
                 snprintf(trig + 3 * k, 4, "%02x ", out.triggers[k]);
             klog_printf("[AnyController] slot %d: output motors %u/%u color %02x%02x%02x "
-                        "flags %08x %02x%02x %08x triggers %s\n", i,
+                        "flags %08x %02x%02x %08x values %x %x %x %x %x %x triggers %s\n", i,
                         out.motors[0], out.motors[1], out.color[0], out.color[1], out.color[2],
-                        out.flag_a, out.flags[0], out.flags[1], out.flag_b, trig);
+                        out.flag_a, out.flags[0], out.flags[1], out.flag_b,
+                        out.values[0], out.values[1], out.values[2], out.values[3],
+                        out.values[4], out.values[5], trig);
         }
     }
 

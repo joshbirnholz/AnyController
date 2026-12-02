@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
+#include <ps5/klog.h>
 
 static int  g_hid_fd = -1;
 static Vpad g_vpads[MAX_CONTROLLERS];
@@ -70,6 +71,25 @@ static void vpad_update_motion(Vpad *vpad, const NormalizedInput *input)
     }
 }
 
+/* Experiment: /data/anycontroller.devtype holding two numbers ("3 1")
+ * registers the pad with that device class and subtype instead of the
+ * standard controller's (3, 1), to see which type the system sends full
+ * haptics to. Logged either way. */
+static void read_devtype_override(unsigned *cls, unsigned *sub)
+{
+    FILE *f = fopen("/data/anycontroller.devtype", "r");
+    if (f) {
+        int c, s;
+        if (fscanf(f, "%i %i", &c, &s) == 2 && c >= 0 && c < 256 && s >= 0 && s < 256) {
+            *cls = (unsigned)c;
+            *sub = (unsigned)s;
+        }
+        fclose(f);
+    }
+    klog_printf("[AnyController] vpad: device class %u subtype %u%s\n", *cls, *sub,
+                f ? " (from /data/anycontroller.devtype)" : "");
+}
+
 Vpad *vpad_create(uint32_t user_id)
 {
     if (g_hid_fd < 0) return NULL;
@@ -82,9 +102,11 @@ Vpad *vpad_create(uint32_t user_id)
 
     uint8_t desc[VDEV_DESC_SIZE];
     memset(desc, 0, sizeof(desc));
-    desc[VDEV_PROTO_OFF] = VDEV_PROTO;
+    unsigned cls = VDEV_PROTO, sub = VDEV_CLASS_PAD;
+    read_devtype_override(&cls, &sub);
+    desc[VDEV_PROTO_OFF] = (uint8_t)cls;
     memcpy(desc + VDEV_USER_OFF, &user_id, sizeof(user_id));
-    desc[VDEV_CLASS_OFF] = VDEV_CLASS_PAD;
+    desc[VDEV_CLASS_OFF] = (uint8_t)sub;
 
     int32_t handle = -1;
     HidRequest req;
