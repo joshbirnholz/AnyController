@@ -118,7 +118,8 @@ static bool command(Controller *ctrl, const char *what, uint8_t cmd, uint8_t sub
         klog_printf("[AnyController] switch2: %s: write failed\n", what);
         return false;
     }
-    int n = recv_reply(ctrl, cmd, sub, reply, sizeof(reply), 150);
+    /* Replies were seen arriving after 150 ms on hardware. */
+    int n = recv_reply(ctrl, cmd, sub, reply, sizeof(reply), 400);
     if (n < 0) {
         klog_printf("[AnyController] switch2: %s: no reply\n", what);
         return false;
@@ -214,7 +215,7 @@ static int switch2_pro_setup(Controller *ctrl)
         klog_printf("[AnyController] switch2: bulk interface not available\n");
         return -1;
     }
-    recv_reply(ctrl, 0x07, 0x01, junk, sizeof(junk), 150);
+    recv_reply(ctrl, 0x07, 0x01, junk, sizeof(junk), 400);
 
     read_calibration(ctrl);
 
@@ -397,6 +398,16 @@ static void encode_hd_rumble(uint16_t hi_freq, uint16_t hi_amp, uint16_t lo_freq
     d[4] = (uint8_t)(lo_amp >> 8);
 }
 
+/* Motor level 0..255 to HD rumble amplitude. Square-root curve: games on
+ * PS5 (Astro's Playroom, through the system's haptics fallback) drive both
+ * motors at only ~50/255, which a linear map turns into a barely felt
+ * buzz on the Switch 2's actuators. */
+static uint16_t rumble_amp(uint8_t level)
+{
+    if (!level) return 0;
+    return (uint16_t)lrintf(sqrtf((float)level / 255.0f) * S2_RUMBLE_MAX);
+}
+
 static int switch2_pro_build_output(Controller *ctrl, uint8_t large_motor, uint8_t small_motor,
                                     uint8_t r, uint8_t g, uint8_t b, uint8_t *buf, int max_len)
 {
@@ -404,8 +415,8 @@ static int switch2_pro_build_output(Controller *ctrl, uint8_t large_motor, uint8
     (void)r; (void)g; (void)b;
     if (max_len < S2_REPORT_LEN) return 0;
 
-    uint16_t lo = (uint16_t)((uint32_t)large_motor * S2_RUMBLE_MAX / 255);
-    uint16_t hi = (uint16_t)((uint32_t)small_motor * S2_RUMBLE_MAX / 255);
+    uint16_t lo = rumble_amp(large_motor);
+    uint16_t hi = rumble_amp(small_motor);
     memset(buf, 0, S2_REPORT_LEN);
     buf[0] = S2_RUMBLE_REPORT;
     buf[1] = 0x50 | (priv->rumble_seq++ & 0x0F);

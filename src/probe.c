@@ -93,8 +93,14 @@ void probe_poll_hid(int hid_fd)
                 klog_printf("[AnyController] probe: /dev/hid read %zd bytes: %s\n", n, hex);
             }
         } else {
-            klog_printf("[AnyController] probe: /dev/hid poll revents=0x%x, read -> %zd\n",
-                        p.revents, n);
+            /* /dev/hid polls readable but reads empty all the time (seen on
+             * 13.60): log that once, not every frame. */
+            static bool said;
+            if (!said) {
+                said = true;
+                klog_printf("[AnyController] probe: /dev/hid poll revents=0x%x, read -> %zd "
+                            "(logged once)\n", p.revents, n);
+            }
         }
     }
 
