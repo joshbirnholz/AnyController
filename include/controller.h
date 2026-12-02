@@ -95,6 +95,10 @@ typedef struct controller_driver {
                         const uint8_t *report, int len,
                         NormalizedInput *out);
 
+    /* Set when build_output turns the PS5's rumble motors into a correct
+     * rumble report, so main.c forwards game rumble to it. */
+    bool      forwards_rumble;
+
     /* Build an output report (rumble, LEDs) to send to the controller.
      * buf: output buffer, max_len: buffer size.
      * Returns bytes written, or 0 if no output needed. */

@@ -118,6 +118,10 @@ typedef struct {
     unsigned submits_failed;
     bool     stalled;
     uint32_t buttons;
+    uint8_t  motors[2];          /* last rumble sent */
+    uint64_t last_rumble_us;
+    uint8_t  last_out[2 + 3 + 24];   /* for logging output changes */
+    unsigned out_logs;
 } SlotStats;
 
 static SlotStats stats[MAX_CONTROLLERS];
@@ -276,6 +280,59 @@ static void send_keepalive(Controller *ctrl)
         usb_write_report(ctrl->fd, out, len);
 }
 
+#define RUMBLE_RESEND_US  12000ULL   /* SDL resends Switch 2 rumble every 12 ms */
+#define MAX_OUTPUT_LOGS   100
+
+/* Forward the game's rumble motors to the controller, and log any change of
+ * what the system asks of the pad (motors, light bar, trigger effects). */
+static void update_output(int i, uint64_t now)
+{
+    Controller *ctrl = &controllers[i];
+    SlotStats *st = &stats[i];
+    VpadOutput out;
+
+    if (vpad_read_output(vpads[i], &out) != 0) {
+        if (st->out_logs++ == 0)
+            klog_printf("[AnyController] slot %d: output read failed errno=%d\n", i, errno);
+        return;
+    }
+
+    uint8_t snap[sizeof(st->last_out)];
+    memcpy(snap, out.motors, 2);
+    memcpy(snap + 2, out.color, 3);
+    memcpy(snap + 5, out.triggers, 24);
+    if (memcmp(snap, st->last_out, sizeof(snap)) != 0) {
+        memcpy(st->last_out, snap, sizeof(snap));
+        if (st->out_logs++ < MAX_OUTPUT_LOGS) {
+            char trig[3 * 24 + 1] = {0};
+            for (int k = 0; k < 24; k++)
+                snprintf(trig + 3 * k, 4, "%02x ", out.triggers[k]);
+            klog_printf("[AnyController] slot %d: output motors %u/%u color %02x%02x%02x "
+                        "flags %08x %02x%02x %08x triggers %s\n", i,
+                        out.motors[0], out.motors[1], out.color[0], out.color[1], out.color[2],
+                        out.flag_a, out.flags[0], out.flags[1], out.flag_b, trig);
+        }
+    }
+
+    if (!ctrl->driver->forwards_rumble || !ctrl->driver->build_output)
+        return;
+
+    bool changed = out.motors[0] != st->motors[0] || out.motors[1] != st->motors[1];
+    bool active  = out.motors[0] || out.motors[1];
+    if (!changed && !(active && now - st->last_rumble_us >= RUMBLE_RESEND_US))
+        return;
+
+    uint8_t buf[64];
+    int len = ctrl->driver->build_output(ctrl, out.motors[0], out.motors[1],
+                                         out.color[0], out.color[1], out.color[2],
+                                         buf, sizeof(buf));
+    if (len > 0)
+        usb_write_report(ctrl->fd, buf, len);
+    st->motors[0] = out.motors[0];
+    st->motors[1] = out.motors[1];
+    st->last_rumble_us = now;
+}
+
 static void poll_slot(int i, uint64_t now)
 {
     Controller *ctrl = &controllers[i];
@@ -338,9 +395,12 @@ static void poll_slot(int i, uint64_t now)
             klog_printf("[AnyController] slot %d: input submit failed errno=%d\n", i, errno);
     }
 
+    update_output(i, now);
+
     if (now - st->last_keepalive_us >= KEEPALIVE_US) {
         st->last_keepalive_us = now;
-        send_keepalive(ctrl);
+        if (!ctrl->driver->forwards_rumble)
+            send_keepalive(ctrl);
     }
 
     if (now - st->window_start_us >= STATS_WINDOW_US) {

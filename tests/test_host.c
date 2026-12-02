@@ -54,5 +54,15 @@ int main(void){
   uint8_t p[64]={0}; p[0]=0x09; p[3]=0x02; p[5]=0x08; p[6]=0x00; p[7]=0x08; p[8]=0x80; p[9]=0x00;p[10]=0x08;p[11]=0x80;
   CHECK(d->parse_input(&c,p,64,&in)==0 && in.circle && in.l3 && !in.has_motion && in.left_stick_x==128, "0x09");
   CHECK(d->parse_input(&c,p,20,&in)==-1, "short");
+  /* rumble report */
+  { uint8_t o[64]; int n = d->build_output(&c, 255, 0, 0,0,0, o, sizeof o);
+    CHECK(n==64 && o[0]==0x02 && (o[1]&0xF0)==0x50 && memcmp(o+0x11,o+0x01,6)==0, "rumble layout");
+    /* 5 bytes at o[2]: hi freq, hi amp, lo freq, lo amp (bits 6-15) */
+    uint16_t lo_amp = (uint16_t)((o[6] << 8) | (o[5] & 0xC0));
+    CHECK(o[2] == 0x87 && (o[3] & 0xFC) == 0 && (o[4] & 0x0F) == 0 && lo_amp >= 28800 && lo_amp <= 29000,
+          "rumble amps %02x %02x %02x %02x %02x", o[2],o[3],o[4],o[5],o[6]);
+    int n2 = d->build_output(&c, 0, 0, 0,0,0, o, sizeof o);
+    CHECK(n2==64 && (o[1]&0x0F)==1 && (o[3]&0xFC)==0 && (o[5]&0xC0)==0 && o[6]==0, "rumble off");
+  }
   printf(fails? "%d FAILED\n":"all passed\n", fails); return fails!=0;
 }

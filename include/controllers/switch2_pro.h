@@ -110,6 +110,7 @@ typedef struct {
     uint64_t imu_first_ms;
 
     uint8_t  last_report_id;
+    uint8_t  rumble_seq;
 } Switch2ProPrivate;
 
 const ControllerDriver *switch2_pro_get_driver(void);

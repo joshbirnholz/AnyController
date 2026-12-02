@@ -209,6 +209,24 @@ void vpad_destroy(Vpad *vpad)
     vpad->handle = -1;
 }
 
+int vpad_read_output(const Vpad *vpad, VpadOutput *out)
+{
+    if (!vpad || !vpad->active || g_hid_fd < 0) return -1;
+    memset(out, 0, sizeof(*out));
+    struct {
+        uint32_t handle;
+        uint32_t pad;
+        void    *fields[12];
+    } req = {
+        (uint32_t)vpad->handle, 0,
+        {&out->flag_a, out->flags, out->motors, out->color, out->triggers,
+         &out->values[0], &out->values[1], &out->values[2], &out->values[3],
+         &out->values[4], &out->values[5], &out->flag_b}
+    };
+    _Static_assert(sizeof(req) == 0x68, "output request is 104 bytes");
+    return ioctl(g_hid_fd, HID_READ_OUTPUT, &req);
+}
+
 int vpad_hid_fd(void)
 {
     return g_hid_fd;

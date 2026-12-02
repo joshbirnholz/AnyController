@@ -21,6 +21,7 @@
 #define HID_ADD_DEVICE   0xC018482AUL   /* _IOWR('H', 0x2A, 24) */
 #define HID_INSERT_DATA  0x8018482CUL   /* _IOW ('H', 0x2C, 24) */
 #define HID_DEL_DEVICE   0x80104850UL   /* _IOW ('H', 0x50, 16) */
+#define HID_READ_OUTPUT  0x80684830UL   /* _IOW ('H', 0x30, 104) */
 
 #define HID_CMD_ADD      3
 #define HID_CMD_DEL      5
@@ -87,6 +88,21 @@ _Static_assert(__builtin_offsetof(VpadReport, orient_x) == 0x78, "orientation at
 _Static_assert(__builtin_offsetof(VpadReport, gyro_x) == 0x88, "angular velocity at 0x88");
 _Static_assert(__builtin_offsetof(VpadReport, accel_x) == 0x94, "acceleration at 0x94");
 
+/* What the system wants the pad to do, read the way Remote Play reads it
+ * (ioctl layout from ps5-gamepad-bridge, client/hidpad.c, FW 13.00). The
+ * kernel writes each field through its own pointer. Only the motors are
+ * understood: classic rumble, 0..255 each. DualSense audio haptics are not
+ * in here. */
+typedef struct {
+    uint32_t flag_a;
+    uint8_t  flags[4];
+    uint8_t  motors[4];     /* [0] large / left, [1] small / right */
+    uint8_t  color[4];      /* light bar r, g, b */
+    uint8_t  triggers[24];  /* adaptive trigger effects, layout unknown */
+    uint32_t values[6];
+    uint32_t flag_b;
+} VpadOutput;
+
 typedef struct {
     int32_t     handle;
     uint32_t    user_id;
@@ -111,6 +127,10 @@ int vpad_submit_input(Vpad *vpad, const NormalizedInput *input);
 
 /* Remove a virtual pad. A pad left registered outlives the payload. */
 void vpad_destroy(Vpad *vpad);
+
+/* Read the pad's output state (rumble motors, light bar, triggers).
+ * Returns 0 on success. */
+int vpad_read_output(const Vpad *vpad, VpadOutput *out);
 
 /* The /dev/hid descriptor pads are registered on (for the probe). */
 int vpad_hid_fd(void);

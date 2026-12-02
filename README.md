@@ -130,15 +130,19 @@ AnyController logs to the kernel log. With a klog server running on the console 
 [AnyController] slot 0: 751 reports/5s, 0 submit failures
 ```
 
+## Rumble
+
+A game's classic rumble (`scePadSetVibration`, two motors) is read back from the virtual pad with the same `/dev/hid` request Remote Play uses (layout from [ps5-gamepad-bridge](https://github.com/thejswaggart/ps5-gamepad-bridge)), and forwarded to the **Switch 2 Pro Controller** as HD rumble the way SDL drives it. The large motor plays the low band and the small motor the high band. Other controllers don't get rumble yet. DualSense audio haptics aren't in that request, so games that use only haptics won't rumble. The log shows every change the system asks of the pad (`output motors … color … triggers …`).
+
 ### Output probe
 
-Rumble and haptics don't reach controllers yet, and it isn't known whether the PS5 sends any output to a virtual pad at all. `make probe` builds `anycontroller-probe.elf`, which also logs any `/dev` entries that appear when a virtual pad is registered, and anything readable on the `/dev/hid` descriptor it was registered on (`probe:` lines). It only observes. The normal payload does the same if `/data/anycontroller.probe` exists.
+It isn't known whether the PS5 gives a virtual pad any other output, such as an audio device for haptics. `make probe` builds `anycontroller-probe.elf`, which also logs any `/dev` entries that appear when a virtual pad is registered, and anything readable on the `/dev/hid` descriptor it was registered on (`probe:` lines). It only observes. The normal payload does the same if `/data/anycontroller.probe` exists.
 
 ## Not yet supported
 
 - Bluetooth controllers
-- Rumble from games, and the light bar
-- Rumble on the Switch 2 Pro Controller
+- DualSense audio haptics, and rumble on controllers other than the Switch 2 Pro
+- The light bar and adaptive triggers
 - The touchpad
 - Other controller families (Xbox One/Series, DualShock 4, generic HID gamepads)
 - The Create and mic mute button bits are unverified

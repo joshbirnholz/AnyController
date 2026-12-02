@@ -377,6 +377,43 @@ static int switch2_pro_parse_input(Controller *ctrl, const uint8_t *report, int 
     }
 }
 
+/* Rumble, as SDL sends it to a Switch 2 Pro Controller over USB: report
+ * 0x02 on the HID OUT endpoint, a sequence nibble, then the same 5-byte HD
+ * rumble sample for each actuator (at 0x02 and 0x12). Large motor drives
+ * the low band, small motor the high band, at SDL's frequencies and with
+ * SDL's strength cap. */
+#define S2_RUMBLE_REPORT   0x02
+#define S2_RUMBLE_HI_FREQ  0x187
+#define S2_RUMBLE_LO_FREQ  0x112
+#define S2_RUMBLE_MAX      29000
+
+static void encode_hd_rumble(uint16_t hi_freq, uint16_t hi_amp, uint16_t lo_freq,
+                             uint16_t lo_amp, uint8_t d[5])
+{
+    d[0] = (uint8_t)(hi_freq & 0xFF);
+    d[1] = (uint8_t)(((hi_amp >> 4) & 0xFC) | ((hi_freq >> 8) & 0x03));
+    d[2] = (uint8_t)((hi_amp >> 12) | (lo_freq << 4));
+    d[3] = (uint8_t)((lo_amp & 0xC0) | ((lo_freq >> 4) & 0x3F));
+    d[4] = (uint8_t)(lo_amp >> 8);
+}
+
+static int switch2_pro_build_output(Controller *ctrl, uint8_t large_motor, uint8_t small_motor,
+                                    uint8_t r, uint8_t g, uint8_t b, uint8_t *buf, int max_len)
+{
+    Switch2ProPrivate *priv = ctrl->priv;
+    (void)r; (void)g; (void)b;
+    if (max_len < S2_REPORT_LEN) return 0;
+
+    uint16_t lo = (uint16_t)((uint32_t)large_motor * S2_RUMBLE_MAX / 255);
+    uint16_t hi = (uint16_t)((uint32_t)small_motor * S2_RUMBLE_MAX / 255);
+    memset(buf, 0, S2_REPORT_LEN);
+    buf[0] = S2_RUMBLE_REPORT;
+    buf[1] = 0x50 | (priv->rumble_seq++ & 0x0F);
+    encode_hd_rumble(S2_RUMBLE_HI_FREQ, hi, S2_RUMBLE_LO_FREQ, lo, buf + 2);
+    memcpy(buf + 0x11, buf + 0x01, 6);
+    return S2_REPORT_LEN;
+}
+
 static void switch2_pro_cleanup(Controller *ctrl)
 {
     free(ctrl->priv);
@@ -393,7 +430,8 @@ static const ControllerDriver switch2_pro_driver = {
     .init           = switch2_pro_init,
     .setup          = switch2_pro_setup,
     .parse_input    = switch2_pro_parse_input,
-    .build_output   = NULL,   /* rumble is out of scope for now */
+    .forwards_rumble = true,
+    .build_output   = switch2_pro_build_output,
     .cleanup        = switch2_pro_cleanup,
 };
 
