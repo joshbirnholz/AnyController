@@ -9,6 +9,7 @@
 #include "../include/controller.h"
 #include "../include/vpad.h"
 #include "../include/transport/usb.h"
+#include "../include/probe.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -242,7 +243,10 @@ static void attach_new_controllers(void)
             continue;
         }
 
+        probe_snapshot_dev();
         vpads[i] = vpad_create(VPAD_DEFAULT_USER);
+        if (vpads[i])
+            probe_diff_dev(i);
         if (!vpads[i]) {
             klog_printf("[AnyController] vpad_create failed errno=%d\n", errno);
             drop_slot(i, "no virtual pad");
@@ -386,6 +390,7 @@ int main(void)
             if (controllers[i].state == CTRL_STATE_CONNECTED)
                 poll_slot(i, frame_start);
         expire_grace(frame_start);
+        probe_poll_hid(vpad_hid_fd());
 
         uint64_t elapsed = get_time_us() - frame_start;
         if (elapsed < POLL_INTERVAL_US)

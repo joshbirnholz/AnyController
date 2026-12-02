@@ -130,6 +130,10 @@ AnyController logs to the kernel log. With a klog server running on the console 
 [AnyController] slot 0: 751 reports/5s, 0 submit failures
 ```
 
+### Output probe
+
+Rumble and haptics don't reach controllers yet, and it isn't known whether the PS5 sends any output to a virtual pad at all. `make probe` builds `anycontroller-probe.elf`, which also logs any `/dev` entries that appear when a virtual pad is registered, and anything readable on the `/dev/hid` descriptor it was registered on (`probe:` lines). It only observes. The normal payload does the same if `/data/anycontroller.probe` exists.
+
 ## Not yet supported
 
 - Bluetooth controllers

@@ -21,6 +21,7 @@ SRCS = \
     src/controller.c \
     src/vpad.c \
     src/motion.c \
+    src/probe.c \
     src/controllers/switch_pro.c \
     src/controllers/switch2_pro.c \
     src/controllers/xbox360.c \
@@ -35,7 +36,7 @@ CFLAGS += -Wall -Wextra -Werror \
 
 LDFLAGS += -lkernel_sys
 
-.PHONY: all clean send
+.PHONY: all clean send probe
 
 all: $(TARGET)
 
@@ -45,8 +46,13 @@ $(TARGET): $(OBJS)
 %.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
+# Same payload with the output probe always on (see include/probe.h)
+probe: $(TARGET)
+	$(CC) $(CFLAGS) -DPROBE_ALWAYS -c -o src/probe_always.o src/probe.c
+	$(CC) -o anycontroller-probe.elf $(filter-out src/probe.o,$(OBJS)) src/probe_always.o $(LDFLAGS)
+
 clean:
-	rm -f $(OBJS) $(TARGET)
+	rm -f $(OBJS) $(TARGET) src/probe_always.o anycontroller-probe.elf
 
 send: $(TARGET)
 	python3 send_payload.py $(PS5_HOST) $(TARGET) $(PS5_PORT)

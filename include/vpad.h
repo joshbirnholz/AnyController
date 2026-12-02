@@ -112,6 +112,9 @@ int vpad_submit_input(Vpad *vpad, const NormalizedInput *input);
 /* Remove a virtual pad. A pad left registered outlives the payload. */
 void vpad_destroy(Vpad *vpad);
 
+/* The /dev/hid descriptor pads are registered on (for the probe). */
+int vpad_hid_fd(void);
+
 /* Remove all pads and close /dev/hid. */
 void vpad_shutdown(void);
 

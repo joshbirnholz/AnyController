@@ -209,6 +209,11 @@ void vpad_destroy(Vpad *vpad)
     vpad->handle = -1;
 }
 
+int vpad_hid_fd(void)
+{
+    return g_hid_fd;
+}
+
 void vpad_shutdown(void)
 {
     for (int i = 0; i < MAX_CONTROLLERS; i++)
